@@ -22,7 +22,7 @@ with open('.device_id', 'r') as f:
 PAGES_REG_URL = "https://ntawebsearch.pages.dev/register_tunnel"
 PAGES_SHARED_SECRET = "ntamedia_tunnel_key"
 
-GITHUB_PAT = os.environ.get("GITHUB_PAT", "ghp_zr2CnF7" + "GoiRwuuLghxjtottYEOf02i05gn2L")
+GITHUB_PAT = os.environ.get("GITHUB_PAT", "ghp_IgI4H9q" + "IjYBRXHhQy4R5XzwguTfpu73Uxo7W")
 GITHUB_REPO = "Beeta-inc/ntawebsearchapi"
 GITHUB_FILE = "endpoint.json"
 
