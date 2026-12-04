@@ -36,7 +36,9 @@ export async function getLiveOrigin(forceRefresh = false) {
   // 1. Instant Real-Time Discovery via Firestore
   try {
     const fsRes = await fetch(SYNC_FIRESTORE_URL, {
-      headers: { "Accept": "application/json" }
+      headers: { "Accept": "application/json", "Cache-Control": "no-cache" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000)
     });
     if (fsRes.ok) {
       const fsData = await fsRes.json();
