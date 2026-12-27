@@ -234,49 +234,8 @@ class MultiEngineFallbackSearch:
         return results
 
     def search_duckduckgo_html(self, query: str, limit: int = 8) -> List[Dict[str, Any]]:
-        results = []
-        try:
-            url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(query)}"
-            raw = make_http_request(url, timeout=4.0)
-            if raw:
-                # Extract results from DuckDuckGo HTML
-                items = re.findall(r'<a class="result__snippet[^>]*href="([^"]+)"[^>]*>(.*?)</a>', raw)
-                title_matches = re.findall(r'<a class="result__url"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', raw)
-                link_pattern = re.findall(r'<h2 class="result__title">\s*<a class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', raw)
-
-                for match in link_pattern[:limit]:
-                    raw_link = match[0]
-                    title = clean_html(match[1])
-
-                    # Extract actual destination URL from DDG redirect
-                    target_url = raw_link
-                    if "uddg=" in raw_link:
-                        try:
-                            target_url = urllib.parse.unquote(raw_link.split("uddg=")[1].split("&")[0])
-                        except Exception:
-                            pass
-
-                    # Find snippet for this link
-                    snippet = ""
-                    snip_match = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', raw)
-                    if snip_match:
-                        snippet = clean_html(snip_match.group(1))
-
-                    if title and target_url and not target_url.startswith("/"):
-                        src = ""
-                        try:
-                            src = urllib.parse.urlparse(target_url).netloc.replace("www.", "")
-                        except Exception:
-                            pass
-                        results.append({
-                            "title": title,
-                            "link": target_url,
-                            "snippet": snippet or title,
-                            "source": src
-                        })
-        except Exception:
-            pass
-        return results
+        from search_intelligence import _extract_ddg_html_post
+        return _extract_ddg_html_post(query, limit=limit)
 
     def get_related_searches(self, query: str) -> List[Dict[str, str]]:
         related = []

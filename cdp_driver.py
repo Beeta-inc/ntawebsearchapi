@@ -269,11 +269,10 @@ class RealChromiumSandboxDriver:
         except Exception:
             pass
 
-    def search_google(self, query: str, num: int = 10, engine: str = "google") -> Dict[str, Any]:
+    def search_google(self, query: str, num: int = 10, engine: str = "google", skip_enrichment: bool = False) -> Dict[str, Any]:
         """
         Executes a real web search inside the Chromium Sandbox, executes JavaScript,
         and returns 100% SerpAPI-compatible JSON.
-        Bypasses Google captchas by automatically falling back to Bing inside the same sandbox.
         """
         if not self.ensure_chromium_running():
             raise RuntimeError("Chromium sandbox is not available.")
@@ -291,9 +290,9 @@ class RealChromiumSandboxDriver:
         try:
             client.call_cdp("Page.enable")
 
-            # Determine initial target URL
+            # Determine initial target URL (force en-US locale to prevent CN/poisoned redirects)
             clean_engine = engine.lower().strip()
-            initial_url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}"
+            initial_url = f"https://www.bing.com/search?q={urllib.parse.quote_plus(query)}&mkt=en-US&setlang=en&cc=US&FORM=HDRSC1"
             client.call_cdp("Page.navigate", {"url": initial_url})
 
             # Wait for search results container to be populated (up to 3.5s)
@@ -454,45 +453,38 @@ class RealChromiumSandboxDriver:
             top_stories = val.get("top_stories", [])
             related_searches = val.get("related_searches", [])
 
-            # Import aggregator helper for live intelligence enrichment
-            from direct_scraper import direct_search_engine
-
-            # News Enrichment: if query is news-related and top_stories is empty, pull live Google News RSS
-            if direct_search_engine.is_news_query(query) and not top_stories:
+            observation = ""
+            if not skip_enrichment:
+                from direct_scraper import direct_search_engine
+                if direct_search_engine.is_news_query(query) and not top_stories:
+                    try:
+                        rss_stories = direct_search_engine.search_news_rss(query, limit=6)
+                        if rss_stories:
+                            top_stories = rss_stories
+                    except Exception:
+                        pass
+                if direct_search_engine.is_definition_query(query) and not knowledge_graph:
+                    try:
+                        wiki_entries = direct_search_engine.search_wikipedia_opensearch(query)
+                        if wiki_entries:
+                            knowledge_graph = {
+                                "title": wiki_entries[0]["title"].replace("Wikipedia: ", ""),
+                                "description": wiki_entries[0]["snippet"],
+                                "source": "Wikipedia"
+                            }
+                    except Exception:
+                        pass
                 try:
-                    rss_stories = direct_search_engine.search_news_rss(query, limit=6)
-                    if rss_stories:
-                        top_stories = rss_stories
+                    direct_search_engine.enrich_with_deep_page_content(organic_results[:4], query=query)
                 except Exception:
                     pass
-
-            # Definition Enrichment: if query is encyclopedic and knowledge_graph empty, pull Wikipedia
-            if direct_search_engine.is_definition_query(query) and not knowledge_graph:
-                try:
-                    wiki_entries = direct_search_engine.search_wikipedia_opensearch(query)
-                    if wiki_entries:
-                        knowledge_graph = {
-                            "title": wiki_entries[0]["title"].replace("Wikipedia: ", ""),
-                            "description": wiki_entries[0]["snippet"],
-                            "source": "Wikipedia"
-                        }
-                except Exception:
-                    pass
-
-            # Deep scan top organic result webpages concurrently on the server
-            try:
-                direct_search_engine.enrich_with_deep_page_content(organic_results[:4], query=query)
-            except Exception:
-                pass
-
-            # Build comprehensive LLM observation
-            observation = direct_search_engine.build_ai_observation(
-                organic_results=organic_results[:num],
-                answer_box=answer_box,
-                knowledge_graph=knowledge_graph,
-                top_stories=top_stories if top_stories else None,
-                query=query
-            )
+                observation = direct_search_engine.build_ai_observation(
+                    organic_results=organic_results[:num],
+                    answer_box=answer_box,
+                    knowledge_graph=knowledge_graph,
+                    top_stories=top_stories if top_stories else None,
+                    query=query
+                )
 
             elapsed = round(time.time() - start_time, 2)
             resp = {

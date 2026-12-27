@@ -20,6 +20,7 @@ from extended_engines import (
     MathAndUnitsEngine
 )
 from youtube_reader import YouTubeReader
+from search_intelligence import pro_search_engine
 
 app = Flask(__name__, static_folder="static")
 
@@ -215,21 +216,13 @@ def serpapi_search():
             "images_results": fallback_images
         })
 
-    # Route: Standard Organic Web Search (Google / Multi-Engine)
-    # 1. Try Real Headless Chromium Sandbox
-    result = None
-    if chromium_driver.ensure_chromium_running():
-        try:
-            result = chromium_driver.search_google(query, num=num, engine=engine)
-            if not result.get("organic_results"):
-                result = None
-        except Exception as e:
-            print(f"[SEARCH] Chromium search error ({e}), seamlessly falling back to multi-engine.", flush=True)
-            result = None
+    # Route: Standard Organic Web Search (Sovereign Pro Search v2.0 Multi-Engine Fusion)
+    def _cdp_provider(q_str, n_val):
+        if chromium_driver.ensure_chromium_running():
+            return chromium_driver.search_google(q_str, num=n_val, engine=engine, skip_enrichment=True)
+        return None
 
-    # 2. Seamless Fast Multi-Engine Fallback
-    if not result:
-        result = direct_search_engine.execute_multi_search(query, num=num)
+    result = pro_search_engine.search(query, num=num, engine=engine, cdp_results_provider=_cdp_provider)
 
     # Attach calculator answer box if detected on web query
     if math_box and not result.get("answer_box"):
@@ -320,32 +313,16 @@ def ai_search():
         except Exception:
             pass
 
-    # Attempt Real Chromium Sandbox first
-    res = None
-    if chromium_driver.ensure_chromium_running():
-        try:
-            res = chromium_driver.search_google(query, num=num)
-            results = res.get("organic_results", [])
-            if results:
-                engine_used = "real_chromium_sandbox"
-            else:
-                res = None
-        except Exception:
-            res = None
+    # Run Sovereign Pro Search v2.0 (DDG POST + Wikipedia + News RSS + StackOverflow + Bing CDP, RRF + BM25 + Anti-Garbage + lxml Readability)
+    def _cdp_provider_ai(q_str, n_val):
+        if chromium_driver.ensure_chromium_running():
+            return chromium_driver.search_google(q_str, num=n_val, skip_enrichment=True)
+        return None
 
-    # Seamless Fallback if empty
-    if not results or not res:
-        res = direct_search_engine.execute_multi_search(query, num=num)
-        results = res.get("organic_results", [])
-        engine_used = "multi_engine_tls_fallback"
-
-    base_obs = (res or {}).get("observation") or direct_search_engine.build_ai_observation(
-        organic_results=results,
-        answer_box=(res or {}).get("answer_box") or math_box,
-        knowledge_graph=(res or {}).get("knowledge_graph"),
-        top_stories=(res or {}).get("top_stories"),
-        query=query
-    )
+    res = pro_search_engine.search(query, num=num, engine="google", cdp_results_provider=_cdp_provider_ai)
+    results = res.get("organic_results", [])
+    engine_used = res.get("search_metadata", {}).get("engine", "sovereign_pro_search_v2")
+    base_obs = res.get("observation") or ""
 
     # Prepend math answer if available
     obs_parts = []
@@ -371,7 +348,10 @@ def ai_search():
         "query": query,
         "elapsed_ms": elapsed_ms,
         "engine": engine_used,
-        "answer_box": math_box or (res or {}).get("answer_box"),
+        "quality_metrics": res.get("quality_metrics", {}),
+        "answer_box": math_box or res.get("answer_box"),
+        "knowledge_graph": res.get("knowledge_graph"),
+        "key_facts": res.get("key_facts", []),
         "results": results,
         "images": images,
         "observation": final_observation
